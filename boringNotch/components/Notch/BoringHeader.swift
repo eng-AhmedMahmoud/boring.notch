@@ -13,6 +13,7 @@ struct BoringHeader: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @StateObject var tvm = ShelfStateViewModel.shared
+    @Default(.showDevian) var showDevian
     var body: some View {
         HStack(spacing: 0) {
             HStack {
@@ -20,6 +21,10 @@ struct BoringHeader: View {
                     TabSelectionView()
                 } else if vm.notchState == .open {
                     EmptyView()
+                }
+                if vm.notchState == .open && showDevian {
+                    Spacer(minLength: 0)
+                    DevianHeaderView()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

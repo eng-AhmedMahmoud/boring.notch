@@ -280,6 +280,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Turn Launch at login on the first time an installed copy runs.
+        LaunchAtLoginDefault.live.applyIfNeeded()
 
         NotificationCenter.default.addObserver(
             self,
