@@ -1395,6 +1395,18 @@ struct Appearance: View {
                     Text("Additional features")
                 }
             }
+
+            Section {
+                Defaults.Toggle(key: .showDevian) {
+                    Text("Show Devian in the notch")
+                }
+            } header: {
+                Text("Devian")
+            } footer: {
+                Text("Devya's robot idles in the closed notch, waves when it opens, grooves to music, cheers when you plug in or drop files, and naps when you step away. Replaces the face animation while on.")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+            }
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("Appearance")
