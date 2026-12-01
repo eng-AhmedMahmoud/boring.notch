@@ -23,7 +23,6 @@ struct BoringHeader: View {
                     EmptyView()
                 }
                 if vm.notchState == .open && showDevian {
-                    Spacer(minLength: 0)
                     DevianHeaderView()
                 }
             }

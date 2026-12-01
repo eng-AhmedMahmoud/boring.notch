@@ -1403,7 +1403,7 @@ struct Appearance: View {
             } header: {
                 Text("Devian")
             } footer: {
-                Text("Devya's robot idles in the closed notch, waves when it opens, grooves to music, cheers when you plug in or drop files, and naps when you step away. Replaces the face animation while on.")
+                Text("Devya's robot lives in the notch: he walks between the ears and peeks round the notch, keeps a daily routine (morning coffee, typing at work, yawning at night, Friday shades, a Ramadan lantern), dances to music, cheers when you plug in or drop files, and naps when you step away. Click him in the open notch. Replaces the face animation while on.")
                     .foregroundStyle(.secondary)
                     .font(.caption)
             }

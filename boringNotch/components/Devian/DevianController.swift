@@ -2,8 +2,9 @@
 //  DevianController.swift
 //  boringNotch
 //
-//  Owns Devian's mood: which reaction is playing, whether it is napping, and
-//  whether animation should pause because nobody can see it.
+//  App-wide state Devian reacts to: celebrations (charger plugged in, files
+//  dropped on the shelf), whether you've stepped away, whether anyone can see
+//  him at all, and which once-a-day moments have happened.
 //
 
 import AppKit
@@ -15,14 +16,10 @@ import SwiftUI
 final class DevianController: ObservableObject {
     static let shared = DevianController()
 
-    /// The scripted moment playing now, if any.
-    @Published private(set) var reaction: DevianReaction?
-    /// When `reaction` started; the sprite clock for one-shots.
-    @Published private(set) var reactionStartedAt = Date()
-    /// Bumps on every reaction so views can fire one-shot spring motion.
-    @Published private(set) var reactionID = 0
-    /// No keyboard or mouse input for `DevianBehavior.sleepyAfter`.
-    @Published private(set) var isSleepy = false
+    /// Bumps when Devian should celebrate.
+    @Published private(set) var celebrationID = 0
+    /// No keyboard or mouse input for `DevianDirector.awayAfter`.
+    @Published private(set) var isUserAway = false
     /// Displays asleep, Mac asleep, screen locked or the session switched away.
     @Published private(set) var isPaused = false
 
@@ -35,7 +32,7 @@ final class DevianController: ObservableObject {
     }
     private var visibleViews = 0
     private var pendingCelebration = false
-    private var reactionTask: Task<Void, Never>?
+    private var momentsDone: Set<String> = []
     private var idleTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
@@ -44,15 +41,16 @@ final class DevianController: ObservableObject {
         observeApp()
     }
 
-    // MARK: - Events from the notch
+    // MARK: - Visibility
 
-    /// A Devian view came on screen.
+    /// A Devian stage came on screen.
     func viewAppeared() {
         visibleViews += 1
         if visibleViews == 1 { startIdleMonitor() }
         if pendingCelebration {
             pendingCelebration = false
-            play(.celebrate)
+            // Next run loop, so the new stage has seen the current id first.
+            DispatchQueue.main.async { self.celebrationID &+= 1 }
         }
         Self.scheduleSnapshotIfRequested()
     }
@@ -62,54 +60,21 @@ final class DevianController: ObservableObject {
         if visibleViews == 0 { stopIdleMonitor() }
     }
 
-    func notchDidOpen() {
-        if isSleepy { isSleepy = false }
-        play(.walkOut)
-    }
-
-    func notchDidClose() {
-        // Drop the open-notch greeting so the closed notch starts calm.
-        if reaction == .walkOut || reaction == .wave { stopReaction() }
-    }
-
-    func hoverChanged(_ hovering: Bool) {
-        guard hovering, isSleepy else { return }
-        isSleepy = false
-        play(.wake)
-    }
-
-    /// Plays now if Devian is on screen, otherwise as soon as it next appears
+    /// Plays now if Devian is on screen, otherwise as soon as he next appears
     /// (the charger notification hides the closed-notch Devian while it shows).
     func celebrate() {
         if visibleViews > 0 {
-            play(.celebrate)
+            celebrationID &+= 1
         } else {
             pendingCelebration = true
         }
     }
 
-    func play(_ next: DevianReaction) {
-        reactionTask?.cancel()
-        reaction = next
-        reactionStartedAt = Date()
-        reactionID &+= 1
-        let id = reactionID
-        reactionTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(next.duration))
-            guard !Task.isCancelled, let self, self.reactionID == id else { return }
-            if let following = next.next {
-                self.play(following)
-            } else {
-                self.reaction = nil
-            }
-        }
-    }
+    // MARK: - Once-a-day moments
 
-    private func stopReaction() {
-        reactionTask?.cancel()
-        reactionTask = nil
-        reaction = nil
-    }
+    func isMomentDue(_ key: String) -> Bool { !momentsDone.contains(key) }
+
+    func markMoment(_ key: String) { momentsDone.insert(key) }
 
     // MARK: - App state
 
@@ -135,17 +100,17 @@ final class DevianController: ObservableObject {
             .store(in: &cancellables)
     }
 
-    // MARK: - Idle (sleepy) detection
+    // MARK: - Away detection
 
-    /// Polls the HID idle time while Devian is visible: every 10 s while awake,
-    /// every 2 s while napping so it wakes promptly when you come back.
+    /// Polls the HID idle time while Devian is visible: every 10 s while you're
+    /// here, every 2 s while you're away so he wakes promptly when you're back.
     private func startIdleMonitor() {
         idleTask?.cancel()
         idleTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                self.refreshSleepiness()
-                try? await Task.sleep(for: .seconds(self.isSleepy ? 2 : 10))
+                self.refreshAway()
+                try? await Task.sleep(for: .seconds(self.isUserAway ? 2 : 10))
             }
         }
     }
@@ -155,14 +120,12 @@ final class DevianController: ObservableObject {
         idleTask = nil
     }
 
-    private func refreshSleepiness() {
+    private func refreshAway() {
         guard !isPaused else { return }
         let anyInput = CGEventType(rawValue: ~0)!
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
-        let sleepy = idle >= DevianBehavior.sleepyAfter
-        guard sleepy != isSleepy else { return }
-        isSleepy = sleepy
-        if !sleepy { play(.wake) }
+        let away = idle >= DevianDirector.awayAfter
+        if away != isUserAway { isUserAway = away }
     }
 
     // MARK: - Pausing when nobody can see Devian
@@ -201,8 +164,9 @@ final class DevianController: ObservableObject {
     private static var snapshotScheduled = false
 
     /// `--devian-snapshot <path.png>` writes a picture of the notch window a few
-    /// seconds after Devian first shows. It renders the app's own view tree, so
-    /// it works without Screen Recording permission; it does nothing otherwise.
+    /// seconds after Devian first shows; `--devian-frames <dir>` adds 24 renders
+    /// of Devian mid-animation, half a second apart from his first moments. Both render the app's own
+    /// layers, so they work without Screen Recording permission. Inert otherwise.
     private static func scheduleSnapshotIfRequested() {
         let args = ProcessInfo.processInfo.arguments
         guard !snapshotScheduled,
@@ -220,6 +184,20 @@ final class DevianController: ObservableObject {
             view.cacheDisplay(in: view.bounds, to: rep)
             if let png = rep.representation(using: .png, properties: [:]) {
                 try? png.write(to: url)
+            }
+        }
+        guard let dirFlag = args.firstIndex(of: "--devian-frames"), args.indices.contains(dirFlag + 1) else { return }
+        let dir = URL(fileURLWithPath: args[dirFlag + 1], isDirectory: true)
+        Task { @MainActor in
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? await Task.sleep(for: .milliseconds(500))
+            for i in 0..<24 {
+                for (n, stage) in DevianStageView.onScreen.allObjects.enumerated() {
+                    if let frame = stage.captureLiveFrame()?.representation(using: .png, properties: [:]) {
+                        try? frame.write(to: dir.appendingPathComponent(String(format: "devian-%d-%02d.png", n, i)))
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(500))
             }
         }
     }
