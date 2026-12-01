@@ -326,8 +326,9 @@
 		DE71A000000000000000000F /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				DevianArt.swift,
 				DevianController.swift,
-				DevianView.swift,
+				DevianStageView.swift,
 			);
 			target = DE71A0000000000000000009 /* boringNotchTests */;
 		};

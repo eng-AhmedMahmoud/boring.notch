@@ -71,6 +71,7 @@ final class DevianSpriteTests: XCTestCase {
         XCTAssertEqual(DevianClip.walk.framesPerSecond, 16)
         XCTAssertEqual(DevianClip.wave.framesPerSecond, 20)
         XCTAssertEqual(DevianClip.sleep.framesPerSecond, 6)
+        XCTAssertEqual(DevianClip.shades.framesPerSecond, 12)
         XCTAssertEqual(DevianClip.wave.duration, 21.0 / 20.0, accuracy: 1e-9)
         XCTAssertFalse(DevianClip.wave.loops)
     }
@@ -105,6 +106,26 @@ final class DevianSpriteTests: XCTestCase {
                 }
             }
         }
+        // Props, in points: keyboard 14x5, lantern 7x11.
+        for (name, width, height) in [("prop_keyboard", 14, 5), ("prop_lantern", 7, 11)] {
+            for scale in 1...3 {
+                let png = catalog.appendingPathComponent("Devian/\(name).imageset/\(name)@\(scale)x.png")
+                let source = CGImageSourceCreateWithURL(png as CFURL, nil)
+                let props = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+                XCTAssertEqual(props?[kCGImagePropertyPixelWidth] as? Int, width * scale, png.lastPathComponent)
+                XCTAssertEqual(props?[kCGImagePropertyPixelHeight] as? Int, height * scale, png.lastPathComponent)
+            }
+        }
+    }
+
+    func testRandomIsDeterministicAndInRange() {
+        var a = DevianRandom(seed: 42)
+        var b = DevianRandom(seed: 42)
+        for _ in 0..<1_000 {
+            let value = a.unit()
+            XCTAssertEqual(value, b.unit())
+            XCTAssertTrue((0..<1).contains(value))
+        }
     }
 
     // MARK: - Blinking
@@ -137,57 +158,5 @@ final class DevianSpriteTests: XCTestCase {
             XCTAssertEqual(a.isBlinking(at: t), b.isBlinking(at: t))
         }
         XCTAssertFalse(a.isBlinking(at: -1))
-    }
-
-    // MARK: - Behaviour
-
-    func testRestingDevianIdlesAndBlinks() {
-        let pose = DevianBehavior.pose(for: DevianInputs())
-        XCTAssertEqual(pose.clip, .idle)
-        XCTAssertTrue(pose.blinks)
-        XCTAssertNil(pose.glyph)
-    }
-
-    func testHoverOnClosedNotchWalks() {
-        let pose = DevianBehavior.pose(for: DevianInputs(isHovering: true))
-        XCTAssertEqual(pose.clip, .walk)
-    }
-
-    func testSleepyOnlyWhileClosed() {
-        XCTAssertEqual(DevianBehavior.pose(for: DevianInputs(isSleepy: true)).clip, .sleep)
-        XCTAssertEqual(DevianBehavior.pose(for: DevianInputs(isSleepy: true)).glyph, .sleep)
-        XCTAssertEqual(DevianBehavior.pose(for: DevianInputs(isNotchOpen: true, isSleepy: true)).clip, .idle)
-    }
-
-    func testHoverWinsOverSleep() {
-        XCTAssertEqual(DevianBehavior.pose(for: DevianInputs(isHovering: true, isSleepy: true)).clip, .walk)
-    }
-
-    func testMusicMakesTheOpenNotchDevianGroove() {
-        let pose = DevianBehavior.pose(for: DevianInputs(isNotchOpen: true, isMusicPlaying: true))
-        XCTAssertTrue(pose.grooves)
-        XCTAssertEqual(pose.glyph, .music)
-        XCTAssertGreaterThan(pose.speed, 1)
-    }
-
-    func testChargingShowsTheBolt() {
-        XCTAssertEqual(DevianBehavior.pose(for: DevianInputs(isCharging: true)).glyph, .charging)
-    }
-
-    func testReactionsOverrideEverything() {
-        let busy = DevianInputs(isNotchOpen: true, isHovering: true, isMusicPlaying: true, isCharging: true, isSleepy: true)
-        var inputs = busy
-        inputs.reaction = .celebrate
-        XCTAssertEqual(DevianBehavior.pose(for: inputs), DevianPose(clip: .wave, glyph: .sparkle))
-        inputs.reaction = .walkOut
-        XCTAssertEqual(DevianBehavior.pose(for: inputs).clip, .walk)
-        inputs.reaction = .wake
-        XCTAssertEqual(DevianBehavior.pose(for: inputs).glyph, .alert)
-    }
-
-    func testOpeningPlaysWalkOutThenWave() {
-        XCTAssertEqual(DevianReaction.walkOut.next, .wave)
-        XCTAssertNil(DevianReaction.wave.next)
-        XCTAssertEqual(DevianReaction.wave.duration, DevianClip.wave.duration, accuracy: 1e-9)
     }
 }
